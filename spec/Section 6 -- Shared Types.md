@@ -80,16 +80,13 @@ address
 Fields returning a composite type must include a sub-selection; fields returning
 a leaf type (a scalar or enum) must not.
 
-Selections that supply arguments are rejected by `@key` and `@provides`. A
-selected field must instead be resolvable without supplying arguments: every
-required argument of the field must either define a default value or be
-annotated with `@require`.
+Selections that supply arguments are rejected by `@key` and `@provides`.
 
 Additional restrictions apply where the scalar is used. The `@key` directive
-only accepts fields whose type is not a list, interface, or union, since such
-values cannot identify an _entity_. The `@provides` directive only accepts
-fields that are declared `@external` and that declare no arguments other than
-`@require`-annotated ones.
+only accepts fields that declare no arguments and whose type is not a list,
+interface, or union, since such values cannot identify an _entity_. The
+`@provides` directive only accepts fields that are declared `@external` and that
+declare no arguments other than `@require`-annotated ones.
 
 ## FieldSelectionMap
 

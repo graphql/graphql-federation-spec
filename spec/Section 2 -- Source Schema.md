@@ -669,7 +669,8 @@ type Organization implements Account {
 Fields referenced by a `@require` selection map may declare arguments. Unlike
 `@key`, `@provides`, and `@is`, which must reference plain fields, a `@require`
 selection map derives an input value and may therefore select fields with
-constant arguments. Argument values must be constant literals; variables are not
+constant arguments, as well as fields of interface or union type through type
+conditions. Argument values must be constant literals; variables are not
 permitted.
 
 In the following example, the `weight` argument of the `shippingCost` field is
@@ -701,6 +702,39 @@ in that position.
 **Arguments:**
 
 - `field`: Represents a selection path map syntax.
+
+A _stable key_ identifies an _entity_ by values that do not depend on its
+concrete type, so the fields referenced by an `@is` selection map are subject to
+the same restriction as the fields of a `@key`: none of them may be of an
+interface or union type. A type condition on a path segment, such as
+`media<Book>.isbn`, selects through an abstract field and is therefore not
+allowed either. Type conditions at the start of a selection map, as in the
+examples above, select among the possible types of the lookup field's return
+type and remain valid.
+
+In the following counter-example, the `@is` selection map selects `isbn` through
+`Review.media`, a field of union type.
+
+```graphql counter-example
+type Query {
+  reviewByIsbn(isbn: String! @is(field: "media<Book>.isbn")): Review @lookup
+}
+
+type Review {
+  id: ID!
+  media: Media
+}
+
+union Media = Book | Movie
+
+type Book {
+  isbn: String!
+}
+
+type Movie {
+  upc: String!
+}
+```
 
 ## @key
 

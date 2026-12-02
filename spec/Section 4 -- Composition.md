@@ -1073,6 +1073,118 @@ type Person {
 }
 ```
 
+#### Is Fields Select Invalid Type
+
+**Error Code**
+
+`IS_FIELDS_SELECT_INVALID_TYPE`
+
+**Severity**
+
+ERROR
+
+**Formal Specification**
+
+- Let {schema} be the source schema to validate.
+- Let {lookupFields} be the set of all fields in {schema} annotated with
+  `@lookup`.
+- For each {lookupField} in {lookupFields}:
+  - Let {returnType} be the unwrapped return type of {lookupField}.
+  - For each {argument} in the arguments of {lookupField}:
+    - If {argument} is annotated with `@is`:
+      - Let {selectionMap} be the parsed selection map of the `field` argument
+        of the `@is` directive on {argument}.
+      - Let {fields} be the set of all fields referenced by {selectionMap},
+        including nested selections and path segments.
+    - Otherwise:
+      - Let {argumentName} be the name of {argument}.
+      - Let {fields} be the set of fields named {argumentName} on each possible
+        type of {returnType}.
+    - For each {field} in {fields}:
+      - Let {fieldType} be the unwrapped type of {field}.
+      - {fieldType} must not be an `Interface` or `Union` type.
+
+**Explanatory Text**
+
+The arguments of a lookup field represent the _stable key_ with which the
+_distributed GraphQL executor_ recalls an _entity_. A _stable key_ must not
+depend on the concrete type of a value, so the fields an `@is` selection map
+references follow the same restriction as the fields of a `@key` (see
+[Key Fields Select Invalid Type](#sec-Key-Fields-Select-Invalid-Type)): their
+unwrapped type must not be an interface or union. This also applies when `@is`
+is omitted and the argument is mapped to the field of the same name.
+
+A type condition on a path segment selects through a field of abstract type and
+is therefore not allowed. Type conditions at the start of the selection map
+select among the possible types of the lookup field's return type, which is not
+a field of the selection map, and remain valid.
+
+Only `@require` selection maps may select fields of interface or union type, as
+they derive input values rather than _stable keys_.
+
+**Examples**
+
+In this example, the `@is` selection map only references fields of object and
+scalar types, satisfying the rule.
+
+```graphql example
+type Query {
+  reviewByAuthorId(id: ID! @is(field: "author.id")): Review @lookup
+}
+
+type Review {
+  id: ID!
+  author: User
+}
+
+type User {
+  id: ID!
+}
+```
+
+In this counter-example, the selection map references `id` through
+`Review.author`, a field of interface type.
+
+```graphql counter-example
+type Query {
+  reviewByAuthorId(id: ID! @is(field: "author.id")): Review @lookup
+}
+
+type Review {
+  id: ID!
+  author: Account
+}
+
+interface Account {
+  id: ID!
+}
+```
+
+In this counter-example, the selection map selects `isbn` through
+`Review.media`, a field of union type, with a type condition on the path
+segment.
+
+```graphql counter-example
+type Query {
+  reviewByIsbn(isbn: String! @is(field: "media<Book>.isbn")): Review @lookup
+}
+
+type Review {
+  id: ID!
+  media: Media
+}
+
+union Media = Book | Movie
+
+type Book {
+  isbn: String!
+}
+
+type Movie {
+  upc: String!
+}
+```
+
 #### Is Fields Has Arguments
 
 **Error Code**

@@ -1189,16 +1189,22 @@ ERROR
     - Let {keyFields} be the set of all fields (including nested) referenced by
       the `fields` argument of {keyDirective}.
     - For each {field} in {keyFields}:
-      - Let {fieldType} be the type of {field}.
-      - {fieldType} must not be a `List`, `Interface`, or `Union` type.
+      - Let {fieldType} be the unwrapped type of {field}.
+      - {fieldType} must not be an `Interface` or `Union` type.
 
 **Explanatory Text**
 
 The `@key` directive is used to define the set of fields that uniquely identify
-an _entity_. These fields must reference scalars or object types to ensure a
-valid and consistent representation of the _entity_ across schemas. Fields of
-types `List`, `Interface`, or `Union` cannot be part of a `@key` because they do
-not have a well-defined unique value.
+an _entity_. These fields must reference scalars, enums, or object types to
+ensure a valid and consistent representation of the _entity_ across schemas.
+Fields of types `Interface` or `Union` cannot be part of a `@key` because their
+selection depends on the concrete type at runtime, so they do not have a
+well-defined unique value.
+
+Key fields may return lists, including nested lists. The order of list items is
+significant: two list values that contain the same items in a different order
+identify different _entities_. The rule applies to the unwrapped type, so a list
+of an interface or union type is not allowed.
 
 **Examples**
 
@@ -1227,12 +1233,26 @@ interface Node {
 }
 ```
 
-In this counter example, the `@key` directive references a field (`tags`) of
-type `List`, which is also not allowed.
+In this valid example, the `@key` directive references a field (`tags`) that
+returns a list of scalars.
 
-```graphql counter-example
+```graphql example
 type Product @key(fields: "tags") {
   tags: [String!]!
+  name: String
+}
+```
+
+Lists of object types are also allowed, as long as the selection only reaches
+valid key fields.
+
+```graphql example
+type Order @key(fields: "lineItems { sku }") {
+  lineItems: [LineItem!]!
+  total: Int
+}
+
+type LineItem {
   sku: String!
 }
 ```
@@ -1249,6 +1269,20 @@ type Product @key(fields: "relatedItems") {
 union Related = Product | Service
 
 type Service {
+  id: ID!
+}
+```
+
+A list does not change the rule for its item type. In this counter-example,
+`featuredItems` is a list of an interface type, which is not allowed.
+
+```graphql counter-example
+type Product @key(fields: "featuredItems { id }") {
+  featuredItems: [Node!]!
+  sku: String!
+}
+
+interface Node {
   id: ID!
 }
 ```

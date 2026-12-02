@@ -86,8 +86,8 @@ required argument of the field must either define a default value or be
 annotated with `@require`.
 
 Additional restrictions apply where the scalar is used. The `@key` directive
-only accepts fields whose type is not a list, interface, or union, since such
-values cannot identify an _entity_. The `@provides` directive only accepts
+only accepts fields whose unwrapped type is not an interface or union, since
+such values cannot identify an _entity_. The `@provides` directive only accepts
 fields that are declared `@external` and that declare no arguments other than
 `@require`-annotated ones.
 

@@ -507,6 +507,11 @@ In the following example, the path `mediaById<Book>.isbn` specifies that
 mediaById<Book>.isbn
 ```
 
+Selecting through a field of abstract type like this is only available to
+`@require` selection maps. The fields referenced by an `@is` selection map must
+not be of interface or union type (see
+[Is Fields Select Invalid Type](#sec-Is-Fields-Select-Invalid-Type)).
+
 #### SelectedValue
 
 SelectedValue ::

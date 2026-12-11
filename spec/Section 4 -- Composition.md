@@ -1882,6 +1882,72 @@ type User {
 Here, `usersByIds` returns a list of `User` objects, which violates the
 requirement that a `@lookup` field must return a single object.
 
+#### Lookup Argument Has Default Value
+
+**Error Code**
+
+`LOOKUP_ARGUMENT_HAS_DEFAULT_VALUE`
+
+**Severity**
+
+ERROR
+
+**Formal Specification**
+
+- Let {schema} be the source schema to validate.
+- Let {fields} be the set of all field definitions annotated with `@lookup` in
+  {schema}.
+- For each {field} in {fields}:
+  - For each {argument} in the arguments of {field}:
+    - {argument} must not have a default value.
+
+**Explanatory Text**
+
+The arguments of a field annotated with the `@lookup` directive represent a
+_stable key_ of the _entity_ it resolves, and each of them must correspond to a
+field of the _entity_. The _distributed GraphQL executor_ supplies every
+argument from the key of the _entity_ it is resolving, so it never omits one and
+a default value is never applied. A default value also suggests that the
+argument is optional, and that the _entity_ can be resolved without the field
+the argument corresponds to. It cannot: the field is part of the _stable key_.
+This rule reports lookup arguments that declare a default value.
+
+A nullable argument without a default value is valid. A _stable key_ can have
+`null` as the value of a field.
+
+**Examples**
+
+For example, the following usage is valid because `categoryId` is nullable and
+declares no default value.
+
+```graphql example
+type Query {
+  productById(id: ID!, categoryId: Int): Product @lookup
+}
+
+type Product {
+  id: ID!
+  categoryId: Int
+}
+```
+
+This counter-example demonstrates an invalid usage:
+
+```graphql counter-example
+type Query {
+  productById(id: ID!, locale: String = "en"): Product @lookup
+}
+
+type Product {
+  id: ID!
+  locale: String
+}
+```
+
+Here, `locale` declares a default value, but the executor always supplies it
+from the key of the `Product`, so the default is never used and `id` alone does
+not identify the `Product`.
+
 #### Lookup Key Missing For Type
 
 **Error Code**

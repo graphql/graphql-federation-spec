@@ -94,6 +94,11 @@ source schema that declares the lookup field; it must exist on the return type
 in at least one source schema. The _distributed GraphQL executor_ resolves the
 key value from the source schemas where the field is available.
 
+A lookup argument must not declare a default value. The _distributed GraphQL
+executor_ supplies every argument from the _stable key_ of the _entity_, so a
+default value is never applied. It would also wrongly suggest that the argument
+can be left out of the _stable key_.
+
 Source schemas can provide multiple lookup fields for the same _entity_ to
 resolve the _entity_ by different _stable keys_.
 

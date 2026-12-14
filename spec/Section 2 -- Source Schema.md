@@ -396,7 +396,7 @@ with a field on the _entity_ type.
 An `@is` selection map must not supply arguments; the mapping must consist of
 plain field paths. The arguments of a lookup field represent a _stable key_ of
 the _entity_, and a _stable key_ must map to plain field values. As with `@key`,
-the referenced fields must not declare any arguments in any source schema. This
+the referenced fields must not declare any arguments in the source schema. This
 also applies when `@is` is omitted and the argument is mapped to the field of
 the same name.
 

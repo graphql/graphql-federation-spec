@@ -1114,8 +1114,12 @@ and the referenced fields must not declare any arguments. A lookup argument
 without `@is` is mapped to the field of the same name, so that field must not
 declare any arguments either.
 
-The same fields defined in other source schemas are checked by
-[Stable Key Field Has Arguments](#sec-Stable-Key-Field-Has-Arguments).
+Other source schemas may define the same field with optional arguments. An
+argument that is not defined in every source schema is not part of the composite
+schema (see [Merge Output Fields](#sec-Merge-Output-Fields)), so the
+_distributed GraphQL executor_ never supplies it to a key field. A required
+argument in another source schema is rejected by
+[Field With Missing Required Arguments](#sec-Field-With-Missing-Required-Arguments).
 
 This matches the restriction on `@key` (see
 [Key Fields Has Arguments](#sec-Key-Fields-Has-Arguments)), since both describe
@@ -1385,12 +1389,15 @@ _entity_ deterministically. Selections within the `fields` argument must not
 supply arguments, and the fields they reference must not declare any arguments.
 
 Even an optional or defaulted argument would make the key value depend on how
-the field is called, and nothing guarantees that every source schema applies the
-same default. A lookup argument receives a single key value and cannot express
-which argument variant produced it.
+the field is called. A lookup argument receives a single key value and cannot
+express which argument variant produced it.
 
-The same fields defined in other source schemas are checked by
-[Stable Key Field Has Arguments](#sec-Stable-Key-Field-Has-Arguments).
+Other source schemas may define the same field with optional arguments. An
+argument that is not defined in every source schema is not part of the composite
+schema (see [Merge Output Fields](#sec-Merge-Output-Fields)), so the
+_distributed GraphQL executor_ never supplies it to a key field. A required
+argument in another source schema is rejected by
+[Field With Missing Required Arguments](#sec-Field-With-Missing-Required-Arguments).
 
 The same applies to `@is` (see
 [Is Fields Has Arguments](#sec-Is-Fields-Has-Arguments)). `@provides` selections
@@ -3817,104 +3824,6 @@ type Media @interfaceObject @key(fields: "id") {
 type Review {
   id: ID! @shareable
   rating: Int! @shareable
-}
-```
-
-#### Stable Key Field Has Arguments
-
-**Error Code**
-
-`STABLE_KEY_FIELD_HAS_ARGUMENTS`
-
-**Severity**
-
-ERROR
-
-**Formal Specification**
-
-- Let {schemas} be the set of all source schemas.
-- Let {keyFields} be the set of all fields referenced, including nested
-  selections and path segments, by a _stable key_ in any of {schemas}:
-  - the fields referenced by the `fields` argument of a `@key` directive.
-  - the fields referenced by the `field` argument of an `@is` directive.
-  - for an argument of a lookup field without `@is`, the field with the same
-    name as the argument on each possible type of the lookup field's return
-    type.
-- For each {keyField} in {keyFields}:
-  - Let {typeName} be the name of the type that declares {keyField}.
-  - Let {fieldName} be the name of {keyField}.
-  - For each {schema} in {schemas}:
-    - Let {types} be the type named {typeName} in {schema}, if any, and its
-      possible types in {schema}.
-    - For each {type} in {types}:
-      - If {type} defines a field named {fieldName}:
-        - That field must **not** declare any arguments.
-
-**Explanatory Text**
-
-A field that is part of a _stable key_ must not declare any arguments (see
-[Key Fields Has Arguments](#sec-Key-Fields-Has-Arguments) and
-[Is Fields Has Arguments](#sec-Is-Fields-Has-Arguments)). Those rules only see
-the source schema that declares the _stable key_. The _distributed GraphQL
-executor_ may read a key field from any source schema that defines it, so the
-field must not declare arguments in any of them. Otherwise one source schema
-could compute the key value with a default argument that the others do not know
-about.
-
-**Examples**
-
-In this example, both source schemas define `Product.id` without arguments.
-
-```graphql example
-# Source Schema A
-type Product @key(fields: "id") {
-  id: ID!
-  name: String
-}
-
-# Source Schema B
-type Product @key(fields: "id") {
-  id: ID!
-  price: Float
-}
-```
-
-In this counter-example, source schema A uses `name` as part of a key, and
-source schema B defines `name` with the optional `format` argument.
-
-```graphql counter-example
-# Source Schema A
-type Product @key(fields: "id name") {
-  id: ID!
-  name: String @shareable
-}
-
-# Source Schema B
-type Product @key(fields: "id") {
-  id: ID!
-  name(format: String = "short"): String @shareable
-}
-```
-
-In this counter-example, the lookup argument `id` in source schema A is mapped
-to `Product.id`, and source schema B defines `id` with the nullable `scope`
-argument.
-
-```graphql counter-example
-# Source Schema A
-type Query {
-  productById(id: ID!): Product @lookup
-}
-
-type Product {
-  id: ID!
-  name: String
-}
-
-# Source Schema B
-type Product @key(fields: "id") {
-  id(scope: IdScope): ID!
-  price: Float
 }
 ```
 

@@ -2860,10 +2860,34 @@ ERROR
 - For each {compositeType} in {compositeTypes}:
   - Let {fields} be the set of fields on {compositeType}.
   - For each {field} in {fields}:
+    - Let {arguments} be the set of all arguments on {field}.
     - If {field} is annotated with `@lookup`:
-      - Let {arguments} be the set of all arguments on {field}.
       - For each {argument} in {arguments}:
         - {argument} must **not** be annotated with `@require`
+    - Otherwise, if any {argument} in {arguments} is annotated with `@require`:
+      - `IsEntityOrImplementedByEntities(compositeType, schema)` must be true
+
+IsEntityOrImplementedByEntities(type, schema):
+
+- If `IsEntity(type, schema)` is true:
+  - Return true.
+- If {type} is not an interface type:
+  - Return false.
+- Let {implementations} be the set of object types in {schema} that implement
+  {type}.
+- If {implementations} is empty:
+  - Return false.
+- Return true if `IsEntity(implementation, schema)` is true for every
+  {implementation} in {implementations}, otherwise false.
+
+IsEntity(type, schema):
+
+- If {type} is annotated with `@key` in {schema}:
+  - Return true.
+- If a field annotated with `@lookup` in {schema} returns {type}, or returns an
+  abstract type of which {type} is a possible type:
+  - Return true.
+- Return false.
 
 **Explanatory Text**
 
@@ -2882,6 +2906,16 @@ with `@require` has no defined contribution to a lookup.
 
 Therefore, annotating an argument of a lookup field with `@require` is invalid
 and raises a `REQUIRE_INVALID_USAGE` error.
+
+For the same reason, the parent of a field with a requirement must be an
+_entity_. After the _distributed GraphQL executor_ fetches a requirement from
+other source schemas, it resolves the field in the declaring source schema
+through a lookup of the parent. A type without an _identity_, such as a root
+operation type or a value type, cannot be looked up. A field of an interface is
+resolved for its concrete runtime type, so an interface qualifies when it is an
+_entity_ itself or when every object type implementing it is one. Annotating an
+argument of any other field with `@require` raises a `REQUIRE_INVALID_USAGE`
+error.
 
 **Examples**
 
@@ -2926,6 +2960,36 @@ type Product @key(fields: "id") {
 # Source Schema B
 type Query {
   defaultLocale: String
+}
+```
+
+In the following counter-example, the root field `greeting` and the field `cost`
+of the value type `Shipping` have arguments annotated with `@require`. Neither
+`Query` nor `Shipping` is an _entity_, violating the rule.
+
+```graphql counter-example
+# Source Schema A
+type Query {
+  productById(id: ID!): Product @lookup
+  greeting(name: String @require(field: "defaultName")): String
+}
+
+type Product @key(fields: "id") {
+  id: ID!
+  shipping: Shipping
+}
+
+type Shipping {
+  cost(weight: Int @require(field: "weight")): Int
+}
+
+# Source Schema B
+type Query {
+  defaultName: String
+}
+
+type Shipping {
+  weight: Int
 }
 ```
 

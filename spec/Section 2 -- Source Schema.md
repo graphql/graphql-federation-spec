@@ -627,13 +627,13 @@ interface Account {
   displayName(locale: String @require(field: "preferredLocale")): String
 }
 
-type User implements Account {
+type User implements Account @key(fields: "id") {
   id: ID!
   preferredLocale: String
   displayName(locale: String @require(field: "preferredLocale")): String
 }
 
-type Organization implements Account {
+type Organization implements Account @key(fields: "id") {
   id: ID!
   preferredLocale: String
   billingLocale: String
@@ -697,6 +697,13 @@ The `@require` directive must not be used on arguments of fields annotated with
 the _distributed executor_ resolves an entity; they are supplied from an
 existing representation of the entity, and a requirement has no defined meaning
 in that position.
+
+The `@require` directive may only be used on arguments of fields of an _entity_,
+or of an interface whose implementing object types are all entities. After the
+_distributed executor_ fetches a requirement from other source schemas, it
+resolves the field in the declaring source schema through a lookup of its
+parent. Root operation types and other types without an _identity_ cannot be
+looked up, so their fields cannot have requirements.
 
 **Arguments:**
 

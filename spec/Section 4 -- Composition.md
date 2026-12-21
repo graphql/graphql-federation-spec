@@ -2778,7 +2778,7 @@ type Profile {
 }
 ```
 
-#### Require Invalid Fields Type
+#### Require Invalid Field Type
 
 **Error Code**
 

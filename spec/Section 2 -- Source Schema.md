@@ -692,6 +692,36 @@ type Product @key(fields: "id") {
 }
 ```
 
+A requirement expresses a dependency on data that the declaring source schema
+does not resolve itself. A path in the selection map may start at or pass
+through fields that the declaring source schema resolves, as long as at least
+one field on the path is resolved by another source schema. A path that the
+declaring source schema resolves entirely by itself is not a requirement.
+
+In the following example, source schema A resolves `Post.author` and requires
+the `yearsOfExperience` of that author, which source schema B resolves.
+
+```graphql example
+# Source Schema A
+type Post @key(fields: "id") {
+  id: ID!
+  author: Author!
+  byNovice(
+    experience: Int! @require(field: "author.yearsOfExperience")
+  ): Boolean!
+}
+
+type Author @key(fields: "id") {
+  id: ID!
+}
+
+# Source Schema B
+type Author @key(fields: "id") {
+  id: ID!
+  yearsOfExperience: Int!
+}
+```
+
 The `@require` directive must not be used on arguments of fields annotated with
 `@lookup`. The arguments of a lookup field represent the stable key with which
 the _distributed executor_ resolves an entity; they are supplied from an

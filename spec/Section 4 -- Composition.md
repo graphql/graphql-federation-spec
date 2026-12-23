@@ -8801,7 +8801,6 @@ ERROR
     - Let {schema} be the schema that defines {argument}.
     - Let {declaringField} be the field that defines {argument}.
     - Let {declaringType} be the type that defines {declaringField}.
-    - Let {otherSchemas} be the set of all {schemas} excluding {schema}.
     - Let {fieldArg} be the string value of the `field` argument of the
       `@require` directive on {argument}.
     - Let {parsedFieldArg} be the parsed selection map from {fieldArg}.
@@ -8809,27 +8808,53 @@ ERROR
       rules defined in
       [FieldSelectionMap Validation](#sec-FieldSelectionMap.Validation), using:
       - {declaringType} as the initial root type.
-      - The combined schema context formed by the union of {otherSchemas} as the
+      - The combined schema context formed by the union of {schemas} as the
         schema context except all fields marked as `@internal`
       - Validation succeeds if each required field selection path can be
         resolved across this combined schema context. Individual fields in the
         selection may exist in different schemas; it is not required that all
         fields referenced by {parsedFieldArg} reside within a single schema.
-    - Let {rootFields} be the root field selections in {parsedFieldArg}.
-    - For each {rootField} in {rootFields}:
-      - {declaringType} in {schema} must not already declare {rootField} itself:
-        a declared field that is not `@external` or `@internal` and is not
-        overridden. Require only what you must fetch from another schema. Only
-        root selections are checked here; the entire map, including nested
-        selections, is validated and resolved against the other source schemas.
+    - Let {fieldPaths} be the field paths of {parsedFieldArg}: each sequence of
+      field selections that leads from {declaringType} to a terminal field
+      selection. A sequence that continues inside a {SelectedObjectValue} or a
+      {SelectedListValue} includes the field selections of the enclosing {Path}.
+    - For each {fieldPath} in {fieldPaths}:
+      - `ResolvesFieldPath(schema, fieldPath)` must be false. Require only what
+        you must fetch from another schema. A field path may start at or pass
+        through fields that {schema} resolves, but it must not consist of such
+        fields alone.
+
+ResolvesFieldPath(schema, fieldPath):
+
+- For each {field} that {fieldPath} selects:
+  - Let {type} be the type on which {fieldPath} selects {field}.
+  - If `ResolvesField(schema, type, field)` is false:
+    - Return false.
+- Return true.
+
+ResolvesField(schema, type, field):
+
+- If {schema} does not declare {field} on {type}:
+  - Return false.
+- If the declaration of {field} on {type} in {schema} is annotated with
+  `@external` or `@internal`, or is overridden by another source schema:
+  - Return false.
+- If {type} is an interface type and an object type in {schema} that implements
+  {type} declares {field} with `@external`:
+  - Return false.
+- Return true.
 
 **Explanatory Text**
 
 Even if the selection map for `@require(field: "…")` is syntactically valid, its
-contents must also be valid. Required fields must exist on the parent type in a
-**different schema than the one defining the requirement** for them to be
-referenced by `@require`. A requirement for a value the declaring schema already
-declares locally is rejected: if you already have it, do not require it.
+contents must also be valid. Every field path of the map must contain at least
+one field that the source schema defining the requirement **does not resolve
+itself**: a field it does not declare, a field it declares with `@external` or
+`@internal`, or a field that another source schema overrides. A field path may
+start at or pass through fields that the defining source schema resolves, for
+example to reach an _entity_ to which another source schema contributes the
+required field. A field path made up only of fields that the defining source
+schema resolves is rejected: if you already have it, do not require it.
 Additionally, requiring unknown fields invalidates `@require`, resulting in a
 `REQUIRE_INVALID_FIELDS` error.
 
@@ -8889,6 +8914,49 @@ type Book {
   id: ID!
   size: Int
   pages(pageSize: Int @require(field: "size")): Int
+}
+```
+
+A field path may pass through a field that the defining source schema resolves.
+In the following example, Schema A resolves `Post.author` and requires the
+`yearsOfExperience` of that author, which only Schema B resolves. The path
+`author.yearsOfExperience` contains a field that Schema A does not resolve,
+satisfying the rule.
+
+```graphql example
+# Schema A
+type Post @key(fields: "id") {
+  id: ID!
+  author: Author!
+  byNovice(
+    experience: Int! @require(field: "author.yearsOfExperience")
+  ): Boolean!
+}
+
+type Author @key(fields: "id") {
+  id: ID!
+}
+
+# Schema B
+type Author @key(fields: "id") {
+  id: ID!
+  yearsOfExperience: Int!
+}
+```
+
+In the following counter-example, Schema A resolves every field of the path
+`author.id` itself. This results in a `REQUIRE_INVALID_FIELDS` error.
+
+```graphql counter-example
+# Schema A
+type Post @key(fields: "id") {
+  id: ID!
+  author: Author!
+  authorLabel(authorId: ID! @require(field: "author.id")): String!
+}
+
+type Author @key(fields: "id") {
+  id: ID!
 }
 ```
 
@@ -9115,10 +9183,12 @@ names; source-local and composite type definitions are distinct objects.
 
 ResolveRequirements(context, owner, field, candidateSchemas, activeGoals):
 
-Each `@require` argument on the owner's local field must be supplied from
-schemas other than the schema declaring that requirement. This exclusion applies
-to that dependency's owners. A nested requirement establishes its own owner
-exclusion; earlier exclusions do not accumulate across independent fields.
+Each `@require` argument on the owner's local field must be supplied with data
+from schemas other than the schema declaring that requirement: on every field
+path of its map, at least one field must be resolved by another schema. The
+declaring schema may resolve the other fields of the path. This exclusion
+applies to that dependency's owners. A nested requirement establishes its own
+owner exclusion; earlier exclusions do not accumulate across independent fields.
 
 - Let {targetSchema} and {targetType} be the {sourceSchema} and {localType} of
   {owner}.
@@ -9126,8 +9196,7 @@ exclusion; earlier exclusions do not accumulate across independent fields.
   of {targetType} in {targetSchema}.
 - If {requiredArguments} is empty:
   - Return true.
-- Let {allowedSchemas} be {sourceSchemas} excluding {targetSchema}.
-- Let {goal} be the tuple ({context}, {owner}, {field}, {allowedSchemas}).
+- Let {goal} be the tuple ({context}, {owner}, {field}, {targetSchema}).
 - If {goal} is in {activeGoals}:
   - Return false.
 - Let {nextGoals} be {activeGoals} with {goal} added.
@@ -9135,7 +9204,7 @@ exclusion; earlier exclusions do not accumulate across independent fields.
   - Let {fieldSelectionMap} be the `field` argument value of `@require` on
     {requiredArgument}.
   - If
-    `SelectionMapResolvable(fieldSelectionMap, targetType, requiredArgument, context, allowedSchemas, nextGoals)`
+    `SelectionMapResolvable(fieldSelectionMap, targetType, requiredArgument, context, sourceSchemas, targetSchema, nextGoals)`
     is false:
     - Return false.
 - Return true.
@@ -9153,19 +9222,21 @@ validated against the lookup's local return type, while execution starts from
   - Otherwise:
     - Let {fieldSelectionMap} be the name of {argument}.
   - If
-    `SelectionMapResolvable(fieldSelectionMap, rootType, argument, context, sourceSchemas, activeGoals)`
+    `SelectionMapResolvable(fieldSelectionMap, rootType, argument, context, sourceSchemas, null, activeGoals)`
     is false:
     - Return false.
 - Return true.
 
 SelectionMapResolvable(fieldSelectionMap, rootType, argument, context,
-candidateSchemas, activeGoals):
+candidateSchemas, requiringSchema, activeGoals):
 
 Evaluate the complete map, retaining its type-conditioned alternatives. A lookup
 or requirement map is declared against its destination type, but its first
 selection uses the source context's local parent and known identity. For
 example, `Media.id` in a stand-in lookup's map selects `Book.id` from a native
-`Book`, and selects the local `Media.id` from an opaque stand-in.
+`Book`, and selects the local `Media.id` from an opaque stand-in. For a
+requirement map, {requiringSchema} is the source schema declaring the
+requirement. For a lookup map, it is {null}.
 
 - Let {cases} be the guarded cases represented by {fieldSelectionMap} for
   {argument}, rooted at {rootType}, according to
@@ -9175,8 +9246,9 @@ example, `Media.id` in a stand-in lookup's map selects `Book.id` from a native
   - The type conditions governing each alternative and its required paths.
   - The input-object and list structure, expected input types, and any outcomes
     permitted by the existing mapping and input-coercion rules.
-- Let {state} contain {cases}, with the empty output-path prefix available in
-  the set containing {context}, and no other paths yet selected.
+- Let {state} contain {cases} and {requiringSchema}, with the empty output-path
+  prefix available in the set containing {context}, and no other paths yet
+  selected.
 - Return `ResolveSelectionCases(state, candidateSchemas, activeGoals)`, as
   defined in [Resolve Selection Cases](#sec-Resolve-Selection-Cases).
 
@@ -9280,7 +9352,8 @@ both match the owner. Otherwise, a compatible `@lookup` must establish the
 owner's local parent context. Its inputs are selected from the original context.
 
 Likewise, if a field declares `@require` dependencies, those dependencies must
-also be resolvable from schemas other than the one defining that requirement.
+also be resolvable, and every field path of a dependency must take at least one
+field from a schema other than the one defining that requirement.
 `FieldSelectionMap` alternatives retain their type conditions. The planner
 selects an owner before considering its possible returned identities, and each
 identity must have a complete applicable mapping. Different identities may use
@@ -9648,9 +9721,9 @@ the fields its `Media` interface requires, provided every `Photo` field that A
 and C both declare is shareable in both schemas. The key field `id` already is,
 and `title` must be marked `@shareable`.
 
-A projected owner's `@require` dependencies must be resolved from source schemas
-other than the stand-in's schema. A recorded effective owner does not bypass
-this exclusion.
+On every field path of a projected owner's `@require` dependencies, at least one
+field must be resolved from a source schema other than the stand-in's schema. A
+recorded effective owner does not bypass this exclusion.
 
 ```graphql counter-example
 # Source Schema A
@@ -9686,9 +9759,9 @@ type Book @key(fields: "id") {
 
 `reviewCount` exists on `Media` in A, so `REQUIRE_INVALID_FIELDS` passes. For
 `Query.bookById.rating`, the executor can enter B's stand-in with C's `Book.id`,
-but the requirement excludes B, and A, the only owner of `reviewCount`, offers
-no lookup. The requirement has no route, so composition fails with
-`UNSATISFIABLE_QUERY_PATH`.
+but B cannot supply `reviewCount`, the only field of the requirement, and A, the
+only owner of `reviewCount`, offers no lookup. The requirement has no route, so
+composition fails with `UNSATISFIABLE_QUERY_PATH`.
 
 Adding a lookup to source schema A gives the requirement a route:
 
@@ -9708,6 +9781,15 @@ source schema A returns `Book` and resolves `price` with an argument requiring
 executor may select the already available `Book.id` in A to enter B and fetch
 `weight`, even though A is excluded as an owner of the required `weight`. The
 lookup does not let A satisfy the requirement with its own `weight` declaration.
+
+A requirement path may pass through fields of the requiring schema. Suppose
+source schema A resolves `Post.author` and declares a requirement on
+`author.yearsOfExperience`, while source schema B owns
+`Author.yearsOfExperience` and provides a lookup by `id`. The executor selects
+`author` in A, enters B with the available `Author.id`, and selects
+`yearsOfExperience` there. B supplies one field of the path, so the requirement
+has a route. The exclusion applies to the path as a whole: if A were the only
+owner of `yearsOfExperience` as well, the requirement would have no route.
 
 Dependency paths also cover every runtime possibility. If a lookup input uses
 `related.id` and the selected `related` owner can return either `Book` or
@@ -9752,7 +9834,12 @@ ResolveSelectionCases(state, candidateSchemas, activeGoals):
 - If the complete map result can be constructed from the selected values under
   an applicable case, with the shape and coercion required by
   [FieldSelectionMap](#sec-FieldSelectionMap):
-  - Return true.
+  - Let {requiringSchema} be the requiring schema of {state}.
+  - If {requiringSchema} is {null}:
+    - Return true.
+  - Return true if every field path of that case contains a field whose value
+    was selected from an owner in a source schema other than {requiringSchema},
+    otherwise false.
 - Let {actions} be the following field-selection and type-recovery actions that
   advance a still-applicable or pending case in {state}:
   - To select a needed field {field} at an available output-path prefix:
@@ -9771,7 +9858,8 @@ ResolveSelectionCases(state, candidateSchemas, activeGoals):
       stand-in and the recovered native access locations for each identity.
 - For each {action} in {actions}:
   - Let {outcomes} be the execution possibilities produced by {action}:
-    - A field-selection action records that field's value as available. For a
+    - A field-selection action records that field's value as available, together
+      with the source schema of the owner that supplied it. For a
       composite-valued field, use `FieldValueContexts(owner, field, schema)` to
       establish its child prefix, with one outcome per distinct {valueType}.
     - A type-recovery action has one outcome per possible concrete identity,
@@ -9793,11 +9881,16 @@ ResolveSelectionCases(state, candidateSchemas, activeGoals):
 
 **Explanatory Text**
 
-A state records the remaining guarded cases, the values already selected, and
-execution contexts at their output-path prefixes. Contexts at one prefix have
-one runtime identity; alternative access locations for that identity may be kept
-together. An unobserved type condition remains pending, rather than being
-assumed to match or not match.
+A state records the remaining guarded cases, the values already selected with
+the source schemas that supplied them, and execution contexts at their
+output-path prefixes. For a requirement map, a case is complete only when every
+field path took at least one field from a source schema other than the one
+declaring the requirement. A path such as `author.yearsOfExperience` may select
+`author` in the requiring schema and `yearsOfExperience` in another. A path
+whose every field the requiring schema supplies fails that branch. Contexts at
+one prefix have one runtime identity; alternative access locations for that
+identity may be kept together. An unobserved type condition remains pending,
+rather than being assumed to match or not match.
 
 Each action must add a previously unavailable selection, access context, or
 known identity at one of the map's finite output-path prefixes. A scalar or enum
